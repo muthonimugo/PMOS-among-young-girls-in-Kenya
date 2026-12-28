@@ -1,0 +1,214 @@
+---
+title: "When periods are not just part of growing up"
+subtitle: "PMOS features in adolescent girls: a simulated data set adapted to a Kenyan school setting"
+author: "Maureen Mugo"
+format:
+  html:
+    toc: true
+    theme: cosmo
+    embed-resources: true
+    code-fold: true
+    code-summary: "Show code"
+execute:
+  warning: false
+  message: false
+---
+
+## About this report
+
+PMOS (polyendocrine metabolic ovarian syndrome, formerly PCOS) is a hormone condition. Two warning signs are **irregular periods** and **hirsutism** (extra thick hair on places such as the face or chest).
+
+This report asks how many girls show both signs, whether they seek care and how much school they miss.
+
+::: {.callout-important}
+The data are a **simulated data set adapted to a Kenyan school setting**. The results are for learning and say nothing about real girls.
+:::
+
+**At risk** means a girl has irregular periods and a hair growth score (`fg_score`) of 6 or more. It is a warning flag, not a diagnosis.
+
+## Getting the data ready
+
+```{r}
+library(tidyverse)   # tools for working with data
+
+# Read the file. Change this path if you move the file
+d <- read.csv("C:/Users/PC/Downloads/pmos_kenya_simulated.csv")
+
+flagged <- filter(d, at_risk == 1)   # keep only the girls at risk
+
+# A helper: how many said yes, the percentage, and a 95% interval
+percent_ci <- function(x) {
+  test <- binom.test(sum(x), length(x))             # works out the interval
+  data.frame(count   = sum(x),                      # number of yes answers
+             out_of  = length(x),                   # number of girls
+             percent = round(100 * mean(x), 1),     # percentage
+             low     = round(100 * test$conf.int[1], 1),   # lower end
+             high    = round(100 * test$conf.int[2], 1))   # upper end
+}
+```
+
+A **95% interval** shows how uncertain a percentage is. A **p-value** below 0.05 suggests a difference is unlikely to be luck alone.
+
+## 1. How many girls are at risk?
+
+```{r}
+percent_ci(d$at_risk == 1)   # TRUE for each girl at risk
+```
+
+**What it means:** 78 of 1,200 girls were at risk. That is about **7 in every 100** (interval 5.2% to 8.0%).
+
+## 2. Is it different in towns and villages?
+
+```{r}
+d |>
+  group_by(residence) |>                                # split into Rural and Urban
+  summarise(girls = n(),                                # count the girls
+            at_risk_n = sum(at_risk),                   # count those at risk
+            percent = round(100 * mean(at_risk), 1))    # percentage at risk
+
+chisq.test(table(d$residence, d$at_risk))   # could the difference be luck?
+```
+
+**What it means:** 6.3% of rural girls and 6.6% of urban girls were at risk. With p about 0.91, there is **no clear difference**.
+
+## 3. Is body mass index (BMI) linked to being at risk?
+
+```{r}
+d |>
+  group_by(at_risk) |>                          # 0 = not at risk, 1 = at risk
+  summarise(mean_bmi = round(mean(bmi), 1))     # average BMI
+
+model3 <- glm(at_risk ~ bmi, family = binomial, data = d)   # model for a yes/no outcome
+round(exp(cbind(ratio = coef(model3), confint.default(model3))), 2)   # odds ratios
+```
+
+**What it means:** at-risk girls had a higher average BMI (24.0 against 21.9). Each extra BMI unit went with about **19% higher odds** of being at risk. This does not show that BMI causes it.
+
+## 4. How many at-risk girls looked for care?
+
+```{r}
+percent_ci(flagged$sought_care == "Yes")   # capital Y matters
+```
+
+**What it means:** only **34 of 78** (43.6%) had sought care. More than half had not.
+
+## 5. What stopped the others?
+
+```{r}
+flagged |>
+  filter(sought_care == "No") |>                  # girls who did not seek care
+  count(main_barrier, sort = TRUE) |>             # count each reason
+  mutate(percent = round(100 * n / sum(n), 1))    # turn counts into percentages
+```
+
+**What it means:** the most common reason was **thinking it was normal** (24 of 44). Embarrassment, cost and distance also mattered.
+
+## 6. Where did girls go first?
+
+```{r}
+flagged |>
+  filter(sought_care == "Yes") |>                 # girls who sought care
+  count(first_provider, sort = TRUE) |>           # count each place
+  mutate(percent = round(100 * n / sum(n), 1))    # percentages
+```
+
+**What it means:** pharmacies came first (10 girls), but clinics, public facilities and school nurses were close behind.
+
+## 7. Did knowing about PMOS make a difference to seeking care?
+
+```{r}
+flagged |>
+  group_by(knows_pmos) |>                             # knows or does not know
+  summarise(girls = n(),
+            sought = sum(sought_care == "Yes"),
+            percent = round(100 * mean(sought_care == "Yes"), 1))
+
+fisher.test(table(flagged$knows_pmos, flagged$sought_care))   # test for small groups
+```
+
+**What it means:** 67 in 100 girls who knew about PMOS sought care, against 37 in 100 who did not (p about 0.03). The groups are small, so the size of the gap is very uncertain. We cannot tell whether knowing came before the visit.
+
+## 8. Did health insurance make a difference?
+
+```{r}
+flagged |>
+  group_by(insured) |>                                # insured or not
+  summarise(girls = n(),
+            sought = sum(sought_care == "Yes"),
+            percent = round(100 * mean(sought_care == "Yes"), 1))
+
+fisher.test(table(flagged$insured, flagged$sought_care))
+```
+
+**What it means:** about 44 in 100 insured and 43 in 100 uninsured girls sought care. There is **no clear link**.
+
+## 9. Did at-risk girls miss more school?
+
+```{r}
+d |>
+  group_by(at_risk) |>
+  summarise(mean_days = round(mean(days_missed), 2))   # average days missed a term
+
+model9 <- glm(days_missed ~ at_risk, family = quasipoisson, data = d)   # model for counts
+round(exp(cbind(ratio = coef(model9), confint.default(model9))), 2)
+```
+
+**What it means:** at-risk girls missed **1.56 days** a term against 1.15, about 36% more. The data do not say why.
+
+## 10. Did rural girls miss more school?
+
+```{r}
+d |>
+  group_by(residence) |>
+  summarise(mean_days = round(mean(days_missed), 2))
+
+model10 <- glm(days_missed ~ residence, family = quasipoisson, data = d)
+round(exp(cbind(ratio = coef(model10), confint.default(model10))), 2)
+```
+
+**What it means:** rural girls missed 1.37 days a term and urban girls 1.05. The `residenceUrban` ratio of about 0.76 means urban girls missed **fewer** days.
+
+## 11. Can a model pick out girls with PMOS?
+
+The data have no doctor's diagnosis, so we **simulate** one for practice.
+
+```{r}
+set.seed(2026)   # gives the same random result each time
+
+# Make up a diagnosis (1 = yes) that depends on periods, hair score and BMI
+d$diagnosis <- rbinom(nrow(d), 1,
+  plogis(-4 + 1.5 * d$irregular + 0.3 * d$fg_score + 0.05 * (d$bmi - 22)))
+
+rows  <- sample(nrow(d), round(0.7 * nrow(d)))   # pick 70% of girls
+train <- d[rows, ]                               # used to build the model
+test  <- d[-rows, ]                              # used to check it
+
+model11 <- glm(diagnosis ~ irregular + fg_score + bmi, family = binomial, data = train)
+
+# Flag a girl if her predicted risk is above average
+test$flag <- predict(model11, test, type = "response") > mean(train$diagnosis)
+
+sensitivity <- mean(test$flag[test$diagnosis == 1])    # diagnosed girls found
+specificity <- mean(!test$flag[test$diagnosis == 0])   # other girls correctly left out
+ppv         <- mean(test$diagnosis[test$flag])         # flags that were right
+```
+
+**What it means:**
+
+- The model found **`r round(100 * sensitivity)` in 100** girls who had the diagnosis.
+- It correctly left out **`r round(100 * specificity)` in 100** girls who did not.
+- Of the girls it flagged, **`r round(100 * ppv)` in 100** had the diagnosis.
+
+## Conclusion
+
+Imagine a girl whose periods keep coming and going, but who thinks this is simply part of growing up. In this data set, that belief was the most common reason for not seeking care.
+
+She does not need to be frightened. She needs to know what is worth checking, feel able to talk about it and know where to go. Parents, teachers, school nurses and pharmacists could all help. A real study would show whether this holds in Kenyan schools.
+
+## Limitations
+
+- The data set is simulated, including the links between variables.
+- Only 78 girls were at risk, so results about them are uncertain.
+- Girls in the same school may be alike, which these simple tests ignore.
+- Other things that might explain the links were not adjusted for.
+- A single survey cannot show cause.
